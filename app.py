@@ -26,6 +26,9 @@ async def graph_response_generator(prompt):
     async for response_tuple, metadata in agent.astream(user_msg, 
                                                         config= st.session_state['configurable'], 
                                                         stream_mode="messages"):
+        # with open("output_Graph_response_Generator.txt", 'a') as f:  # 'a' mode for append
+        #     f.write(f"{response_tuple = },\n\n --------------------------------- \n\n")
+
         if type(response_tuple) != ToolMessage:
             yield response_tuple.content
 

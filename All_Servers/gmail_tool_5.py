@@ -46,37 +46,74 @@ if not creds or not creds.valid:
 
 
 
-def gmail_query_to_epoch(query: str) -> str:
-    """
-    Convert Gmail query string with IST datetime into UTC epoch-based query.
-    If only dates are provided (no time), return as-is.
+# def gmail_query_to_epoch(query: str) -> str:
+#     """
+#     Convert Gmail query string with IST datetime into UTC epoch-based query.
+#     If only dates are provided (no time), return as-is.
     
-    Example:
-        Input:  "after:2024/09/17T14:00 before:2024/09/17T15:00"
-        Output: "after:1726560000 before:1726563600"
+#     Example:
+#         Input:  "after:2024/09/17T14:00 before:2024/09/17T15:00"
+#         Output: "after:1726560000 before:1726563600"
+#     """
+#     IST = timezone(timedelta(hours=5, minutes=30))
+
+#     def to_epoch(dt_str: str) -> str:
+#         # Detect if time is included
+#         if "T" in dt_str:
+#             # Parse format yyyy/mm/ddThh:mm in IST
+#             dt = datetime.strptime(dt_str, "%Y/%m/%dT%H:%M").replace(tzinfo=IST)
+#             # Convert IST → UTC epoch
+#             return str(int(dt.astimezone(timezone.utc).timestamp()))
+#         else:
+#             # No time → return unchanged
+#             return dt_str
+
+#     # Find all after:/before: terms
+#     pattern = r"(after|before):([\d/]+(?:T\d{2}:\d{2})?)"
+#     matches = re.findall(pattern, query)
+
+#     for key, value in matches:
+#         new_value = to_epoch(value)
+#         query = query.replace(f"{key}:{value}", f"{key}:{new_value}")
+
+#     return query
+
+def gmail_query_to_epoch(query: str):
+    """
+    Convert Gmail query with IST dates/timestamps into UTC epoch query.
+    Supports:
+      - after:YYYY-MM-DD before:YYYY-MM-DD
+      - after:YYYY/MM/DDTHH:MM before:YYYY/MM/DDTHH:MM
+    Returns: query string with epoch values.
     """
     IST = timezone(timedelta(hours=5, minutes=30))
 
-    def to_epoch(dt_str: str) -> str:
-        # Detect if time is included
-        if "T" in dt_str:
-            # Parse format yyyy/mm/ddThh:mm in IST
-            dt = datetime.strptime(dt_str, "%Y/%m/%dT%H:%M").replace(tzinfo=IST)
-            # Convert IST → UTC epoch
-            return str(int(dt.astimezone(timezone.utc).timestamp()))
+    def to_epoch(date_str, is_start=True):
+        # Detect if timestamp with time is given
+        if "T" in date_str:
+            dt = datetime.strptime(date_str, "%Y/%m/%dT%H:%M").replace(tzinfo=IST)
         else:
-            # No time → return unchanged
-            return dt_str
+            dt = datetime.strptime(date_str, "%Y/%m/%d").replace(tzinfo=IST)
+            if not is_start:  # before date = next day 00:00
+                dt += timedelta(days=1)
+        return int(dt.astimezone(timezone.utc).timestamp())
 
-    # Find all after:/before: terms
-    pattern = r"(after|before):([\d/]+(?:T\d{2}:\d{2})?)"
-    matches = re.findall(pattern, query)
+    # Find after and before parts
+    after_match = re.search(r"after:([\d/:-T]+)", query)
+    before_match = re.search(r"before:([\d/:-T]+)", query)
 
-    for key, value in matches:
-        new_value = to_epoch(value)
-        query = query.replace(f"{key}:{value}", f"{key}:{new_value}")
+    after_epoch = to_epoch(after_match.group(1), is_start=True) if after_match else None
+    before_epoch = to_epoch(before_match.group(1), is_start=False) if before_match else None
 
-    return query
+    new_query = []
+    if after_epoch:
+        new_query.append(f"after:{after_epoch}")
+    if before_epoch:
+        new_query.append(f"before:{before_epoch}")
+
+    return " ".join(new_query)
+
+
 
 def gmail_send_message(to, subject, content_msg):
   
@@ -112,7 +149,7 @@ def gmail_send_message(to, subject, content_msg):
 
 def gmail_list_messages(query):
     query = gmail_query_to_epoch(query)
-
+    print(f"New query: {query}\n")
     try:
         service = build("gmail", "v1", credentials=creds)
         # print("Service built successfully. \n")
@@ -121,10 +158,10 @@ def gmail_list_messages(query):
             service.users().messages().list(userId="me", labelIds=["INBOX"], q=query).execute()
         )
         messages = results.get("messages", [])
-
+        print(f"{len(messages) = }\n\n")
         if not messages:
-            # print("No messages found.")
-            return
+            print("No messages found.")
+            return [{"Change query":"No Emails Found for the query"}]
         # print(f"{len(messages) = }\n")
 
         email_data = []
@@ -174,10 +211,13 @@ def gmail_list_messages(query):
                     # f.write("\n" + "-" * 80 + "\n\n")
                             
                     email_info['content'] = parse_readable_content(extracted_content)
+
             
             email_data.append(email_info)
+            print(f"{len(email_data) = }\n\n")
+        
         return email_data
-
+        
     except HttpError as error:
         return f"An error occurred: {error}"
     
@@ -213,7 +253,7 @@ def get_gmail(query: str) -> List[Dict[str, Any]]:
     Remember: Message content data might have unclear data, read and understand properly.
     """
 
-    with open("send_gmail_args.txt", 'a') as f:  # 'a' mode for append
+    with open("get_gmail_args.txt", 'a') as f:  # 'a' mode for append
         f.write(f"{query = },\n --------------------------------- \n\n")
 
     return gmail_list_messages(query)
@@ -222,3 +262,5 @@ if __name__ == "__main__":
 #   gmail_list_messages()
     # gmail_send_message()
     mcp.run(transport="stdio")
+    # out = get_gmail(query = "after:2025/09/18 before:2025/09/19")
+    # print(out)

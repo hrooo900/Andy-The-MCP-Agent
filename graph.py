@@ -27,7 +27,9 @@ load_dotenv()
 
 from langchain.chat_models import init_chat_model
 
-model = init_chat_model("devstral-medium-2507", model_provider="mistralai")
+model = init_chat_model("mistral-large-2411", model_provider="mistralai")
+memory = MemorySaver()
+
 
 async def get_agent():
     client = MultiServerMCPClient({
@@ -47,7 +49,7 @@ async def get_agent():
         })
 
 
-    memory = MemorySaver()
+    
 
     # tools = client.get_tools()
     tools = await client.get_tools()
